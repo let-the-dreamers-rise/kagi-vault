@@ -182,7 +182,7 @@ Exports a judge-facing JSON report with:
 - Live revoke
 - Auto revoke on low trust
 - Split-screen unsafe vs protected comparison
-- Persistent local snapshot across server restart
+- Durable state on Vercel via Upstash Redis, with local file fallback in dev
 - Judge report export
 
 ## Project Structure
@@ -225,6 +225,26 @@ npm run dev
 
 Then open the local URL printed by Next.js.
 
+## Vercel Deployment
+
+No separate backend deployment is required.
+
+The backend is already included through the Next.js API routes under `pages/api`, so Vercel deploys both the UI and the execution gateway together.
+
+To make the vault state durable on Vercel, set these environment variables:
+
+```bash
+UPSTASH_REDIS_REST_URL=...
+UPSTASH_REDIS_REST_TOKEN=...
+```
+
+You can copy `.env.example` for local testing. On Vercel, add the same variables in the project settings.
+
+Storage behavior:
+
+- Vercel with Upstash Redis configured -> durable external storage
+- local development without Redis -> `.data/kagi-vault-state.json` fallback
+
 ## Judge Demo Sequence
 
 1. Open `Brief`
@@ -246,5 +266,5 @@ That sequence makes the product claim obvious:
 
 - No database is required
 - No authentication is required for the demo
-- Persistence is local snapshot storage for MVP reliability
+- Vercel-safe persistence uses Upstash Redis; local file storage is only the development fallback
 - Native adapters are real protocol integrations, but still depend on valid credentials and target configuration

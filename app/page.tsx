@@ -819,8 +819,8 @@ export default function HomePage() {
                 integration.
               </p>
               <p className="mt-4 text-sm leading-6 text-cyan-50/90">
-                This version persists state across restart, supports named native adapters, and has a dedicated
-                side-by-side compare view with judge export.
+                This version persists state across restart with Vercel-safe external storage, supports named native
+                adapters, and has a dedicated side-by-side compare view with judge export.
               </p>
               <p className="mt-4 text-xs uppercase tracking-[0.18em] text-cyan-100/80">
                 Live adapters armed: {judgeReport?.readiness.liveReadyCount ?? 0}/3
@@ -910,7 +910,7 @@ export default function HomePage() {
                 <p className="text-xs uppercase tracking-[0.32em] text-cyan-300/80">What Changed</p>
                 <div className="mt-4 space-y-3">
                   {[
-                    "State survives server restart through a local persisted snapshot.",
+                    "State survives server restart through Redis on Vercel, with local file fallback in dev.",
                     "Named adapters now target GitHub Actions, Datadog Logs, and Slack.",
                     "Unsafe and Protected can now be shown in a dedicated compare view.",
                     "A judge report exports current readiness, policy posture, and audit evidence."
@@ -1560,7 +1560,8 @@ export default function HomePage() {
                 <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
                   <p className="text-sm font-semibold text-white">Persisted state</p>
                   <p className="mt-2 text-sm leading-6 text-slate-300">
-                    Secret seal status, logs, trust, and integration config survive a server restart via local snapshot.
+                    Secret seal status, logs, trust, and integration config persist through Upstash Redis on Vercel,
+                    with local file fallback during development.
                   </p>
                 </div>
                 <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">

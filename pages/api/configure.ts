@@ -33,7 +33,7 @@ function sanitizePolicy(input: unknown, mode: VaultMode): PolicyConfig {
   };
 }
 
-export default function handler(req: NextApiRequest, res: NextApiResponse) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
@@ -55,7 +55,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     policy: mode === "unsafe" ? UNSAFE_POLICY : sanitizePolicy(req.body?.policy, mode)
   };
 
-  const store = configureRun({
+  const store = await configureRun({
     ...payload,
     agentId: typeof req.body?.agent_id === "string" ? req.body.agent_id : DEMO_AGENT_ID
   });
@@ -68,4 +68,3 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     trustScore: store.trustScore
   });
 }
-

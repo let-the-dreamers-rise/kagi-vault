@@ -95,9 +95,9 @@ function sanitizeSettings(body: unknown): IntegrationSettings {
   };
 }
 
-export default function handler(req: NextApiRequest, res: NextApiResponse) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "GET") {
-    const store = getVaultStore();
+    const store = await getVaultStore();
 
     return res.status(200).json({
       ok: true,
@@ -110,7 +110,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   const settings = sanitizeSettings(req.body);
-  const store = updateIntegrationSettings(settings);
+  const store = await updateIntegrationSettings(settings);
 
   return res.status(200).json({
     ok: true,

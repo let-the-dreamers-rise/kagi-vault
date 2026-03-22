@@ -10,3 +10,6 @@ pnpm-debug.log*
 coverage
 .codex-runtime
 .data
+.env
+.env.local
+.env.*.local

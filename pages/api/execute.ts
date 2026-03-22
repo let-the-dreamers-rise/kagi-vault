@@ -22,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const store = getVaultStore();
+  const store = await getVaultStore();
   const action = req.body?.action as ActionName;
   const agentId = typeof req.body?.agent_id === "string" ? req.body.agent_id : "unknown-agent";
 
@@ -53,7 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     actionCount: store.actionCount
   });
 
-  incrementActionCount();
+  incrementActionCount(store);
 
   const trustChange = applyTrustChange(store.trustScore, decision.allowed);
   store.trustScore = trustChange.nextScore;
@@ -82,16 +82,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     trustScore: store.trustScore
   });
 
-  appendLog(log);
+  appendLog(store, log);
 
   let systemLog = null;
 
   if (shouldAutoRevoke(store.trustScore)) {
-    systemLog = revokeAuthority("Auto revoke triggered: trust score dropped below 50.");
-    appendLog(systemLog);
+    systemLog = revokeAuthority(store, "Auto revoke triggered: trust score dropped below 50.");
+    appendLog(store, systemLog);
   }
 
-  persistStore();
+  await persistStore(store);
 
   return res.status(200).json({
     ok: true,

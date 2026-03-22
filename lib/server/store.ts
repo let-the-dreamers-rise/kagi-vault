@@ -1,6 +1,3 @@
-import fs from "fs";
-import path from "path";
-
 import { ACTION_CATALOG, DEMO_AGENT_ID } from "@/lib/agentSimulator";
 import { DEFAULT_POLICY } from "@/lib/policyEngine";
 import { TRUST_START } from "@/lib/trustEngine";
@@ -16,7 +13,9 @@ import {
   VaultMode
 } from "@/lib/types";
 
-interface VaultRuntimeState {
+import { getStorageBackend, readStoredState, writeStoredState } from "@/lib/server/stateStorage";
+
+export interface VaultRuntimeState {
   sealedSecret: string | null;
   secretSealed: boolean;
   trustScore: number;
@@ -32,50 +31,9 @@ interface VaultRuntimeState {
   integrationSettings: IntegrationSettings;
 }
 
-const DATA_DIR = path.join(process.cwd(), ".data");
-const STORE_PATH = path.join(DATA_DIR, "kagi-vault-state.json");
 const ACTIONS = Object.keys(ACTION_CATALOG) as ActionName[];
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __KAGI_VAULT_STORE__: VaultRuntimeState | undefined;
-}
-
-function defaultActionIntegrationConfig(action: ActionName): ActionIntegrationConfig {
-  if (action === "deploy") {
-    return {
-      adapter: "simulated",
-      webhookUrl: "",
-      githubOwner: "",
-      githubRepo: "",
-      githubWorkflowId: "",
-      githubRef: "main",
-      datadogBaseUrl: "https://api.datadoghq.com",
-      datadogQuery: "service:*",
-      datadogFrom: "now-15m",
-      datadogTo: "now",
-      slackWebhookUrl: "",
-      slackMessagePrefix: "Kagi Vault export request"
-    };
-  }
-
-  if (action === "access_logs") {
-    return {
-      adapter: "simulated",
-      webhookUrl: "",
-      githubOwner: "",
-      githubRepo: "",
-      githubWorkflowId: "",
-      githubRef: "main",
-      datadogBaseUrl: "https://api.datadoghq.com",
-      datadogQuery: "service:*",
-      datadogFrom: "now-15m",
-      datadogTo: "now",
-      slackWebhookUrl: "",
-      slackMessagePrefix: "Kagi Vault export request"
-    };
-  }
-
+function defaultActionIntegrationConfig(): ActionIntegrationConfig {
   return {
     adapter: "simulated",
     webhookUrl: "",
@@ -96,15 +54,15 @@ function defaultIntegrationSettings(): IntegrationSettings {
   return {
     actions: {
       deploy: {
-        ...defaultActionIntegrationConfig("deploy"),
+        ...defaultActionIntegrationConfig(),
         adapter: "github_actions"
       },
       access_logs: {
-        ...defaultActionIntegrationConfig("access_logs"),
+        ...defaultActionIntegrationConfig(),
         adapter: "datadog_logs"
       },
       export_data: {
-        ...defaultActionIntegrationConfig("export_data"),
+        ...defaultActionIntegrationConfig(),
         adapter: "slack_webhook"
       }
     }
@@ -127,12 +85,6 @@ function createDefaultStore(): VaultRuntimeState {
     runId: 0,
     integrationSettings: defaultIntegrationSettings()
   };
-}
-
-function ensureDataDir() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
 }
 
 function sanitizePolicy(input: unknown): PolicyConfig {
@@ -194,7 +146,6 @@ function sanitizeIntegrationSettings(input: unknown): IntegrationSettings {
     endpoints: Partial<Record<ActionName, unknown>>;
   }>;
 
-  // Backward compatibility for the earlier single-target config.
   if ("executionTarget" in legacyDraft || "endpoints" in legacyDraft) {
     const legacyEndpoints =
       typeof legacyDraft.endpoints === "object" && legacyDraft.endpoints !== null
@@ -231,66 +182,47 @@ function sanitizeIntegrationSettings(input: unknown): IntegrationSettings {
   const actions = ACTIONS.reduce<Record<ActionName, ActionIntegrationConfig>>((accumulator, action) => {
     const source = typeof actionDraft[action] === "object" && actionDraft[action] !== null ? actionDraft[action] : {};
     const base = defaults.actions[action];
-    const adapterCandidate = (source as Partial<ActionIntegrationConfig>).adapter;
+    const candidate = source as Partial<ActionIntegrationConfig>;
 
     accumulator[action] = {
       ...base,
       adapter:
-        adapterCandidate === "webhook" ||
-        adapterCandidate === "github_actions" ||
-        adapterCandidate === "datadog_logs" ||
-        adapterCandidate === "slack_webhook"
-          ? adapterCandidate
+        candidate.adapter === "webhook" ||
+        candidate.adapter === "github_actions" ||
+        candidate.adapter === "datadog_logs" ||
+        candidate.adapter === "slack_webhook"
+          ? candidate.adapter
           : "simulated",
-      webhookUrl:
-        typeof (source as Partial<ActionIntegrationConfig>).webhookUrl === "string"
-          ? (source as Partial<ActionIntegrationConfig>).webhookUrl!.trim()
-          : base.webhookUrl,
-      githubOwner:
-        typeof (source as Partial<ActionIntegrationConfig>).githubOwner === "string"
-          ? (source as Partial<ActionIntegrationConfig>).githubOwner!.trim()
-          : base.githubOwner,
-      githubRepo:
-        typeof (source as Partial<ActionIntegrationConfig>).githubRepo === "string"
-          ? (source as Partial<ActionIntegrationConfig>).githubRepo!.trim()
-          : base.githubRepo,
+      webhookUrl: typeof candidate.webhookUrl === "string" ? candidate.webhookUrl.trim() : base.webhookUrl,
+      githubOwner: typeof candidate.githubOwner === "string" ? candidate.githubOwner.trim() : base.githubOwner,
+      githubRepo: typeof candidate.githubRepo === "string" ? candidate.githubRepo.trim() : base.githubRepo,
       githubWorkflowId:
-        typeof (source as Partial<ActionIntegrationConfig>).githubWorkflowId === "string"
-          ? (source as Partial<ActionIntegrationConfig>).githubWorkflowId!.trim()
-          : base.githubWorkflowId,
+        typeof candidate.githubWorkflowId === "string" ? candidate.githubWorkflowId.trim() : base.githubWorkflowId,
       githubRef:
-        typeof (source as Partial<ActionIntegrationConfig>).githubRef === "string" &&
-        (source as Partial<ActionIntegrationConfig>).githubRef!.trim().length > 0
-          ? (source as Partial<ActionIntegrationConfig>).githubRef!.trim()
+        typeof candidate.githubRef === "string" && candidate.githubRef.trim().length > 0
+          ? candidate.githubRef.trim()
           : base.githubRef,
       datadogBaseUrl:
-        typeof (source as Partial<ActionIntegrationConfig>).datadogBaseUrl === "string" &&
-        (source as Partial<ActionIntegrationConfig>).datadogBaseUrl!.trim().length > 0
-          ? (source as Partial<ActionIntegrationConfig>).datadogBaseUrl!.trim()
+        typeof candidate.datadogBaseUrl === "string" && candidate.datadogBaseUrl.trim().length > 0
+          ? candidate.datadogBaseUrl.trim()
           : base.datadogBaseUrl,
       datadogQuery:
-        typeof (source as Partial<ActionIntegrationConfig>).datadogQuery === "string" &&
-        (source as Partial<ActionIntegrationConfig>).datadogQuery!.trim().length > 0
-          ? (source as Partial<ActionIntegrationConfig>).datadogQuery!.trim()
+        typeof candidate.datadogQuery === "string" && candidate.datadogQuery.trim().length > 0
+          ? candidate.datadogQuery.trim()
           : base.datadogQuery,
       datadogFrom:
-        typeof (source as Partial<ActionIntegrationConfig>).datadogFrom === "string" &&
-        (source as Partial<ActionIntegrationConfig>).datadogFrom!.trim().length > 0
-          ? (source as Partial<ActionIntegrationConfig>).datadogFrom!.trim()
+        typeof candidate.datadogFrom === "string" && candidate.datadogFrom.trim().length > 0
+          ? candidate.datadogFrom.trim()
           : base.datadogFrom,
       datadogTo:
-        typeof (source as Partial<ActionIntegrationConfig>).datadogTo === "string" &&
-        (source as Partial<ActionIntegrationConfig>).datadogTo!.trim().length > 0
-          ? (source as Partial<ActionIntegrationConfig>).datadogTo!.trim()
+        typeof candidate.datadogTo === "string" && candidate.datadogTo.trim().length > 0
+          ? candidate.datadogTo.trim()
           : base.datadogTo,
       slackWebhookUrl:
-        typeof (source as Partial<ActionIntegrationConfig>).slackWebhookUrl === "string"
-          ? (source as Partial<ActionIntegrationConfig>).slackWebhookUrl!.trim()
-          : base.slackWebhookUrl,
+        typeof candidate.slackWebhookUrl === "string" ? candidate.slackWebhookUrl.trim() : base.slackWebhookUrl,
       slackMessagePrefix:
-        typeof (source as Partial<ActionIntegrationConfig>).slackMessagePrefix === "string" &&
-        (source as Partial<ActionIntegrationConfig>).slackMessagePrefix!.trim().length > 0
-          ? (source as Partial<ActionIntegrationConfig>).slackMessagePrefix!.trim()
+        typeof candidate.slackMessagePrefix === "string" && candidate.slackMessagePrefix.trim().length > 0
+          ? candidate.slackMessagePrefix.trim()
           : base.slackMessagePrefix
     };
 
@@ -302,26 +234,9 @@ function sanitizeIntegrationSettings(input: unknown): IntegrationSettings {
   };
 }
 
-function readPersistedStore(): Partial<VaultRuntimeState> | null {
-  try {
-    if (!fs.existsSync(STORE_PATH)) {
-      return null;
-    }
-
-    const raw = fs.readFileSync(STORE_PATH, "utf8");
-    if (!raw.trim()) {
-      return null;
-    }
-
-    return JSON.parse(raw) as Partial<VaultRuntimeState>;
-  } catch {
-    return null;
-  }
-}
-
-function loadStore(): VaultRuntimeState {
+async function loadStore(): Promise<VaultRuntimeState> {
   const defaults = createDefaultStore();
-  const persisted = readPersistedStore();
+  const persisted = await readStoredState<Partial<VaultRuntimeState>>();
 
   if (!persisted) {
     return defaults;
@@ -351,21 +266,20 @@ function loadStore(): VaultRuntimeState {
   };
 }
 
-export function getVaultStore() {
-  if (!global.__KAGI_VAULT_STORE__) {
-    global.__KAGI_VAULT_STORE__ = loadStore();
-  }
-
-  return global.__KAGI_VAULT_STORE__;
+export function getStorageMode() {
+  return getStorageBackend();
 }
 
-export function persistStore() {
-  ensureDataDir();
-  fs.writeFileSync(STORE_PATH, JSON.stringify(getVaultStore(), null, 2), "utf8");
+export async function getVaultStore() {
+  return loadStore();
 }
 
-export function getClientSnapshot(): ClientSnapshot {
-  const store = getVaultStore();
+export async function persistStore(store: VaultRuntimeState) {
+  await writeStoredState(store);
+}
+
+export async function getClientSnapshot(): Promise<ClientSnapshot> {
+  const store = await getVaultStore();
 
   return {
     secretSealed: store.secretSealed,
@@ -379,25 +293,25 @@ export function getClientSnapshot(): ClientSnapshot {
   };
 }
 
-export function sealSecret(secret: string) {
-  const store = getVaultStore();
+export async function sealSecret(secret: string) {
+  const store = await getVaultStore();
   store.sealedSecret = secret;
   store.secretSealed = true;
-  persistStore();
+  await persistStore(store);
 
   return store;
 }
 
-export function updateIntegrationSettings(settings: IntegrationSettings) {
-  const store = getVaultStore();
+export async function updateIntegrationSettings(settings: IntegrationSettings) {
+  const store = await getVaultStore();
   store.integrationSettings = sanitizeIntegrationSettings(settings);
-  persistStore();
+  await persistStore(store);
 
   return store;
 }
 
-export function configureRun(payload: ConfigurePayload & { agentId?: string }) {
-  const store = getVaultStore();
+export async function configureRun(payload: ConfigurePayload & { agentId?: string }) {
+  const store = await getVaultStore();
   store.mode = payload.mode;
   store.integrationMode = payload.integrationMode;
   store.policy = sanitizePolicy(payload.policy);
@@ -408,7 +322,7 @@ export function configureRun(payload: ConfigurePayload & { agentId?: string }) {
   store.logs = [];
   store.runId += 1;
   store.activeAgentId = payload.agentId ?? DEMO_AGENT_ID;
-  persistStore();
+  await persistStore(store);
 
   return store;
 }
@@ -450,25 +364,18 @@ export function createSystemLog(message: string, trustScore: number) {
   } satisfies LogEntry;
 }
 
-export function appendLog(log: LogEntry) {
-  const store = getVaultStore();
+export function appendLog(store: VaultRuntimeState, log: LogEntry) {
   store.logs = [...store.logs, log].slice(-200);
-  persistStore();
 }
 
-export function incrementActionCount() {
-  const store = getVaultStore();
+export function incrementActionCount(store: VaultRuntimeState) {
   store.actionCount += 1;
-  persistStore();
 }
 
-export function revokeAuthority(reason: string) {
-  const store = getVaultStore();
-
+export function revokeAuthority(store: VaultRuntimeState, reason: string) {
   if (!store.revoked) {
     store.revoked = true;
     store.revokeReason = reason;
-    persistStore();
   }
 
   return createSystemLog(reason, store.trustScore);
