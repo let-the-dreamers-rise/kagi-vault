@@ -2,7 +2,7 @@
 
 Kagi Vault is a governed execution gateway for AI agents.
 
-It is not a password manager.
+It is not a password manager
 
 It sits between an agent and external systems so secrets stay sealed server-side, policy decides what is allowed, trust changes in real time, and authority can be revoked instantly.
 
